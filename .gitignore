@@ -1,0 +1,4 @@
+*.snap
+*.comp
+__pycache__/
+*.pyc
