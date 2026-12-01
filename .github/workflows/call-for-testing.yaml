@@ -29,10 +29,13 @@ jobs:
         id: snapcraft-yaml
         uses: snapcrafters/ci/parse-snapcraft-yaml@main
 
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y python3-launchpadlib
+
       - name: Check Launchpad build and upload status
         id: check
         env:
-          SNAP_URL: https://api.launchpad.net/devel/~lengau/prek-snap/+snap/prek-candidate
+          SNAP_PATH: ~lengau/prek-snap/+snap/prek-candidate
           SNAP_NAME: ${{ steps.snapcraft-yaml.outputs.snap-name }}
           ARCHITECTURES: ${{ steps.arch.outputs.architectures }}
         run: python3 .github/scripts/check_launchpad_builds.py

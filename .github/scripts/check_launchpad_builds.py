@@ -6,15 +6,7 @@ import os
 import sys
 import urllib.request
 
-
-def fetch_json(url: str, extra_headers: dict[str, str] | None = None) -> dict:
-    """Fetch and decode a JSON response from the given URL."""
-    headers = {"Accept": "application/json", "User-Agent": "prek-snap-ci"}
-    if extra_headers:
-        headers.update(extra_headers)
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+from launchpadlib.launchpad import Launchpad
 
 
 def set_ready(value: bool) -> None:
@@ -28,54 +20,43 @@ def set_ready(value: bool) -> None:
         print(f"ready={val}")
 
 
-def check_launchpad_builds(snap_url: str, required_archs: set[str]) -> bool:
+def check_launchpad_builds(snap_path: str, required_archs: set[str]) -> bool:
     """Return True if no builds are pending and the latest batch is built and uploaded."""
-    snap = fetch_json(snap_url)
+    lp = Launchpad.login_anonymously("prek-snap-ci", "production", version="devel")
+    snap = lp.load(snap_path)
 
-    pending = fetch_json(snap["pending_builds_collection_link"]).get("entries", [])
+    pending = list(snap.pending_builds)
     if pending:
         for b in pending:
-            print(f"Pending build: {b.get('arch_tag')} ({b.get('buildstate')})")
+            print(f"Pending build: {b.arch_tag} ({b.buildstate})")
         return False
 
-    completed_url = snap["completed_builds_collection_link"]
     target_rev = None
     target_req = None
     uploaded_archs: set[str] = set()
 
-    while completed_url:
-        page = fetch_json(completed_url)
-        entries = page.get("entries", [])
-        if not entries:
-            break
-
+    for b in snap.completed_builds:
         if target_rev is None and target_req is None:
-            target_rev = entries[0].get("revision_id")
-            target_req = entries[0].get("build_request_link")
+            target_rev = b.revision_id
+            target_req = b.build_request_link
 
-        in_batch = False
-        for b in entries:
-            same_batch = (
-                (target_rev is not None and b.get("revision_id") == target_rev)
-                or (
-                    target_rev is None
-                    and target_req is not None
-                    and b.get("build_request_link") == target_req
-                )
-            )
-            if not same_batch:
-                continue
-            in_batch = True
-            arch = b.get("arch_tag")
-            state = b.get("buildstate")
-            upload = b.get("store_upload_status")
-            print(f"Completed build {arch}: buildstate={state}, store_upload_status={upload}")
-            if arch in required_archs and state == "Successfully built" and upload == "Uploaded":
-                uploaded_archs.add(arch)
-
-        if required_archs.issubset(uploaded_archs) or not in_batch:
+        same_batch = (
+            (target_rev is not None and b.revision_id == target_rev)
+            or (target_rev is None and target_req is not None and b.build_request_link == target_req)
+        )
+        if not same_batch:
             break
-        completed_url = page.get("next_collection_link")
+
+        print(f"Completed build {b.arch_tag}: buildstate={b.buildstate}, store_upload_status={b.store_upload_status}")
+        if (
+            b.arch_tag in required_archs
+            and b.buildstate == "Successfully built"
+            and b.store_upload_status == "Uploaded"
+        ):
+            uploaded_archs.add(b.arch_tag)
+
+        if required_archs.issubset(uploaded_archs):
+            break
 
     missing = sorted(required_archs - uploaded_archs)
     if missing:
@@ -88,24 +69,27 @@ def check_launchpad_builds(snap_url: str, required_archs: set[str]) -> bool:
 
 def check_snap_store(snap_name: str, required_archs: set[str]) -> bool:
     """Return True if all archs are in latest/candidate and differ from latest/stable."""
-    store_data = fetch_json(
+    req = urllib.request.Request(
         f"https://api.snapcraft.io/v2/snaps/info/{snap_name}?fields=channel-map",
-        extra_headers={"Snap-Device-Series": "16"},
+        headers={
+            "Accept": "application/json",
+            "Snap-Device-Series": "16",
+            "User-Agent": "prek-snap-ci",
+        },
     )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        store_data = json.loads(resp.read().decode("utf-8"))
 
     candidate_revs: dict[str, int] = {}
     stable_revs: dict[str, int] = {}
     for entry in store_data.get("channel-map", []):
         ch = entry.get("channel", {})
-        track = ch.get("track")
-        risk = ch.get("risk")
-        arch = ch.get("architecture")
-        if track != "latest" or arch not in required_archs:
+        if ch.get("track") != "latest" or ch.get("architecture") not in required_archs:
             continue
-        if risk == "candidate":
-            candidate_revs[arch] = entry.get("revision")
-        elif risk == "stable":
-            stable_revs[arch] = entry.get("revision")
+        if ch.get("risk") == "candidate":
+            candidate_revs[ch["architecture"]] = entry.get("revision")
+        elif ch.get("risk") == "stable":
+            stable_revs[ch["architecture"]] = entry.get("revision")
 
     print(f"Store latest/candidate revisions: {candidate_revs}")
     print(f"Store latest/stable revisions: {stable_revs}")
@@ -123,11 +107,11 @@ def check_snap_store(snap_name: str, required_archs: set[str]) -> bool:
 
 
 def main() -> int:
-    snap_url = os.environ["SNAP_URL"]
+    snap_path = os.environ["SNAP_PATH"]
     snap_name = os.environ["SNAP_NAME"]
     required_archs = set(os.environ["ARCHITECTURES"].split())
 
-    ready = check_launchpad_builds(snap_url, required_archs) and check_snap_store(
+    ready = check_launchpad_builds(snap_path, required_archs) and check_snap_store(
         snap_name, required_archs
     )
     set_ready(ready)
