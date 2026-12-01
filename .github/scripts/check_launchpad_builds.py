@@ -70,7 +70,7 @@ def check_launchpad_builds(snap_path: str, required_archs: set[str]) -> bool:
 def check_snap_store(snap_name: str, required_archs: set[str]) -> bool:
     """Return True if all archs are in latest/candidate and differ from latest/stable."""
     req = urllib.request.Request(
-        f"https://api.snapcraft.io/v2/snaps/info/{snap_name}?fields=channel-map",
+        f"https://api.snapcraft.io/v2/snaps/info/{snap_name}?fields=channel-map,revision",
         headers={
             "Accept": "application/json",
             "Snap-Device-Series": "16",
