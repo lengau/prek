@@ -7,6 +7,12 @@ description: |
   A fast Git hook manager written in Rust, designed as a drop-in
   alternative to pre-commit, reimagined.
 
+license: MIT
+contact: https://github.com/j178/prek
+issues: https://github.com/lengau/prek/issues
+source-code: https://github.com/lengau/prek
+website: https://prek.j178.dev/
+
 grade: stable
 confinement: strict
 
