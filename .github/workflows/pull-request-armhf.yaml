@@ -11,8 +11,19 @@ concurrency:
 
 jobs:
   build-arm:
-    name: 🧪 Build snap on arm64
+    name: 🧪 Build and test snap on arm64
     runs-on: ubuntu-24.04-arm
     steps:
-      - name: 🧪 Build snap on arm64
-        uses: snapcrafters/ci/test-snap-build@main
+      - name: Checkout the source
+        uses: actions/checkout@v6
+
+      - name: 🧪 Build and test snap on arm64
+        id: pack
+        uses: canonical/craft-actions/snapcraft/pack@v1
+        with:
+          test: true
+
+      - name: 🔍 Review the built snap
+        uses: snapcrafters/ci/review-snap@main
+        with:
+          snap: ${{ steps.pack.outputs.snaps }}

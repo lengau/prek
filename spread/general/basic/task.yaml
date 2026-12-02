@@ -1,0 +1,11 @@
+summary: Basic CLI smoke tests, config validation, and hook execution for prek
+
+execute: |
+  # Strictly confined snaps cannot access host /tmp or top-level dotfiles in /home/*/
+  basedir="$(mktemp -d /home/prek-test.XXXXXX)"
+  trap 'rm -rf "$basedir"' EXIT
+  workdir="$basedir/work"
+  mkdir -p "$workdir"
+  cd "$workdir"
+
+  "$PROJECT_PATH/test.sh"
